@@ -1,0 +1,39 @@
+# ============================================================
+# 私人云盘 · Wrangler 配置（v2：无账号体系）
+# 部署前把下面带【替换】的地方改成你自己的资源 ID。
+# 敏感信息（R2 S3 密钥、访问密钥）一律用 wrangler secret put 写入，
+# 绝不写在本文件里，更不会出现在网页上。
+# ============================================================
+
+name = "personal-cloud"       # 【可替换】Worker 名称，影响 xxx.workers.dev 子域名
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+
+# 允许把前端 HTML 作为文本导入，与 Worker 一起单文件部署
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true
+
+# 单文件最大 100 MB（v1 限制，超出服务端拒绝；预签名直传 R2）。
+[vars]
+MAX_FILE_SIZE     = "104857600"   # 100 * 1024 * 1024
+DEFAULT_LINK_TTL  = "2592000"     # 默认直链 30 天（秒）
+R2_BUCKET_NAME    = "personal-cloud"  # 【替换】与下面 bucket_name 保持一致，供预签名 URL 使用
+
+# R2 存储桶：默认私有，绝不开启公共访问（r2.dev 或自定义域绑定）。
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "personal-cloud"        # 【替换】你在 Cloudflare 创建的 R2 桶名
+
+# D1 数据库：存文件元数据、直链记录。无账号/会话表。
+[[d1_databases]]
+binding = "DB"
+database_name = "personal-cloud-db"   # 【替换】你的 D1 数据库名
+database_id = "00000000-0000-0000-0000-000000000000" # 【必须替换】D1 的 Database ID
+
+# ---------- 必须用命令写入的 Secrets（不要在 toml 里填） ----------
+# wrangler secret put R2_ACCOUNT_ID        -> Cloudflare 账户 ID
+# wrangler secret put R2_ACCESS_KEY_ID     -> R2 S3 API Token 的 Access Key ID
+# wrangler secret put R2_SECRET_ACCESS_KEY -> R2 S3 API Token 的 Secret Access Key
+# wrangler secret put ACCESS_KEY           -> 共享访问密钥，必须与 APP 内置的那把完全一致
