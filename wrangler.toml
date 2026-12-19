@@ -1,11 +1,12 @@
 # ============================================================
-# 私人云盘 · Wrangler 配置（v2：无账号体系）
-# 部署前把下面带【替换】的地方改成你自己的资源 ID。
-# 敏感信息（R2 S3 密钥、访问密钥）一律用 wrangler secret put 写入，
+# 私人云盘 · Wrangler 配置（v2：无账号体系 + Backblaze B2 存储）
+# 存储用 B2 的 S3 兼容 API，不依赖 Cloudflare R2，
+# 因此部署时 Cloudflare 不会再要求启用 R2 / 绑定银行卡。
+# 敏感信息（B2 密钥、访问密钥）一律用 wrangler secret put 写入，
 # 绝不写在本文件里，更不会出现在网页上。
 # ============================================================
 
-name = "personal-cloud"       # 【可替换】Worker 名称，影响 xxx.workers.dev 子域名
+name = "personal-cloud"       # Worker 名称，影响 xxx.workers.dev 子域名
 main = "src/index.ts"
 compatibility_date = "2025-06-01"
 
@@ -15,25 +16,23 @@ type = "Text"
 globs = ["**/*.html"]
 fallthrough = true
 
-# 单文件最大 100 MB（v1 限制，超出服务端拒绝；预签名直传 R2）。
+# ------------------------------------------------------------
+# B2 连接参数：桶名/端点/区域不是机密，放这里；
+# 部署后如需改，可在 Cloudflare 控制台 Worker → 设置 → 变量 里改。
+# 【替换】这三项改成你自己在 Backblaze B2 创建的信息。
+# ------------------------------------------------------------
 [vars]
-MAX_FILE_SIZE     = "104857600"   # 100 * 1024 * 1024
-DEFAULT_LINK_TTL  = "2592000"     # 默认直链 30 天（秒）
-R2_BUCKET_NAME    = "personal-cloud"  # 【替换】与下面 bucket_name 保持一致，供预签名 URL 使用
-
-# R2 存储桶：默认私有，绝不开启公共访问（r2.dev 或自定义域绑定）。
-[[r2_buckets]]
-binding = "BUCKET"
-bucket_name = "personal-cloud"        # 【替换】你在 Cloudflare 创建的 R2 桶名
+B2_BUCKET    = "personal-cloud"                    # B2 桶名（建议保持私有）
+B2_ENDPOINT  = "s3.us-west-004.backblazeb2.com"    # 【替换】桶所在区域的 S3 端点
+B2_REGION    = "us-west-004"                       # 【替换】桶所在区域
 
 # D1 数据库：存文件元数据、直链记录。无账号/会话表。
+# 一键部署时 Cloudflare 会自动创建并注入绑定，无需手填 database_id。
 [[d1_databases]]
 binding = "DB"
-database_name = "personal-cloud-db"   # 【替换】你的 D1 数据库名
-database_id = "00000000-0000-0000-0000-000000000000" # 【必须替换】D1 的 Database ID
+database_name = "personal-cloud-db"
 
 # ---------- 必须用命令写入的 Secrets（不要在 toml 里填） ----------
-# wrangler secret put R2_ACCOUNT_ID        -> Cloudflare 账户 ID
-# wrangler secret put R2_ACCESS_KEY_ID     -> R2 S3 API Token 的 Access Key ID
-# wrangler secret put R2_SECRET_ACCESS_KEY -> R2 S3 API Token 的 Secret Access Key
-# wrangler secret put ACCESS_KEY           -> 共享访问密钥，必须与 APP 内置的那把完全一致
+# wrangler secret put B2_KEY_ID     -> B2 的 Application Key ID
+# wrangler secret put B2_APP_KEY    -> B2 的 Application Key
+# wrangler secret put ACCESS_KEY    -> 共享访问密钥，必须与 APP 内置的那把完全一致
