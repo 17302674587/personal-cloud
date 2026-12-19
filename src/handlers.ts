@@ -16,7 +16,7 @@ import {
   jsonOk, jsonError, normalizePath, safeName, joinPath, dirname,
   parseRange, contentDisposition, guessMime, newId,
 } from './utils';
-import { presignUpload, getObject, deleteObjects, moveObject } from './storage';
+import { presignUpload, getObject, headObject, deleteObjects, moveObject } from './storage';
 import type { Env, FileItem, LinkItem } from './types';
 
 type Body = Record<string, unknown>;
@@ -92,19 +92,19 @@ export async function handleUploadComplete(request: Request, env: Env): Promise<
   const key = normalizePath(String(body.key ?? ''));
   const name = safeName(String(body.name ?? '')) || key.split('/').pop() || 'file';
   const mime = String(body.mime ?? guessMime(name));
-  const head = await env.BUCKET.head(key);
-  if (!head) return jsonError('未找到已上传的对象', 400);
+  const size = await headObject(env, key);
+  if (size == null) return jsonError('未找到已上传的对象', 400);
   const now = Date.now();
   const existing = await getFileByPath(env.DB, key);
   if (existing) {
-    await updateFileMeta(env.DB, key, name, head.size, mime, now);
+    await updateFileMeta(env.DB, key, name, size, mime, now);
   } else {
     await insertFile(env.DB, {
       id: newId(), name, path: key, parent: dirname(key), is_dir: false,
-      size: head.size, mime, created_at: now, updated_at: now,
+      size, mime, created_at: now, updated_at: now,
     });
   }
-  return jsonOk({ path: key, size: head.size });
+  return jsonOk({ path: key, size });
 }
 
 /** 重命名（文件与文件夹均可，R2 内部复制不经过 Worker） */
@@ -195,7 +195,7 @@ export async function handleDelete(request: Request, env: Env): Promise<Response
   const item = await getFileByPath(env.DB, path);
   if (!item) return jsonError('文件不存在', 404);
   const subtree = await getSubtree(env.DB, path);
-  await deleteObjects(env.BUCKET, subtree.filter((n) => !n.is_dir).map((n) => n.path));
+  await deleteObjects(env, subtree.filter((n) => !n.is_dir).map((n) => n.path));
   for (const node of subtree) await deleteFile(env.DB, node.path);
   await revokeLinksForPaths(env.DB, subtree.map((n) => n.path), Date.now());
   return jsonOk({ deleted: subtree.length });
@@ -294,18 +294,22 @@ async function serveFile(env: Env, item: FileItem, request: Request): Promise<Re
     'X-Content-Type-Options': 'nosniff',
   };
 
-  let obj: R2ObjectBody | null;
+  let resp: Response;
   if (range) {
-    obj = await getObject(env.BUCKET, item.path, { offset: range.start, length: range.end - range.start + 1 });
-    status = 206;
-    headers['Content-Range'] = `bytes ${range.start}-${range.end}/${item.size}`;
+    resp = await getObject(env, item.path, { offset: range.start, length: range.end - range.start + 1 });
+    if (resp.ok) {
+      status = 206;
+      headers['Content-Range'] = `bytes ${range.start}-${range.end}/${item.size}`;
+    }
   } else {
-    obj = await getObject(env.BUCKET, item.path);
+    resp = await getObject(env, item.path);
   }
-  if (!obj) return new Response('文件不存在于存储中', { status: 404 });
+  if (!resp.ok) return new Response('文件不存在于存储中', { status: 404 });
 
-  headers['Content-Length'] = String(obj.size);
-  if (obj.httpEtag) headers['ETag'] = obj.httpEtag;
-  const body = obj.body ? (obj.body as unknown as ReadableStream) : null;
-  return new Response(body, { status, headers });
+  // 用 D1 里记录的真实大小作为 Content-Length（B2 的 Range 响应也一致）
+  const cl = resp.headers.get('Content-Length');
+  headers['Content-Length'] = cl || String(range ? range.end - range.start + 1 : item.size);
+  const etag = resp.headers.get('ETag');
+  if (etag) headers['ETag'] = etag;
+  return new Response(resp.body, { status, headers });
 }

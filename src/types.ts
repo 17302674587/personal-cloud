@@ -1,22 +1,20 @@
 // ============================================================
 // 全局类型定义
-// Env 里的 BUCKET / DB 是 Cloudflare 绑定资源；
-// 其余来自 wrangler.toml 的 [vars] 或 wrangler secret put。
+// DB 是 Cloudflare D1 绑定（免费，不需要银行卡）。
+// 文件存储改用 Backblaze B2 的 S3 兼容 API —— 不依赖任何 R2 绑定，
+// 因此部署时 Cloudflare 不会再要求启用 R2 / 绑定银行卡。
 // v2 安全模型：无账号密码体系，只有一把共享访问密钥 ACCESS_KEY。
 // ============================================================
 
 export interface Env {
-  BUCKET: R2Bucket;
   DB: D1Database;
 
-  MAX_FILE_SIZE: string;
-  DEFAULT_LINK_TTL: string;
-  R2_BUCKET_NAME: string;
-
-  // 以下四项由 wrangler secret put 写入，绝不会出现在本文件、前端或 APK 之外的任何地方
-  R2_ACCOUNT_ID: string;
-  R2_ACCESS_KEY_ID: string;
-  R2_SECRET_ACCESS_KEY: string;
+  // ---- Backblaze B2（S3 兼容 API）----
+  B2_ENDPOINT: string;   // S3 端点，例如 s3.us-west-004.backblazeb2.com（不含 https://）
+  B2_BUCKET: string;     // 桶名
+  B2_REGION: string;     // 区域，例如 us-west-004
+  B2_KEY_ID: string;     // Application Key ID（等效 Access Key ID）
+  B2_APP_KEY: string;    // Application Key（等效 Secret Access Key）
 
   // 共享访问密钥：APP 内置同一把，用于校验 X-Cloud-Key 请求头
   ACCESS_KEY: string;
